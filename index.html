@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Outbreak Manager</title>
+<style>
+:root{--bg:#17252a;--card:#20343b;--fg:#e9efe9;--mut:#93a8a8;--acc:#f2b84b;--hum:#4f9d7a;--zom:#b5483a;--line:#2e474f}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+#app{max-width:780px;margin:auto;padding:14px}
+h1,h2,h3{margin:.3em 0}
+.card{background:var(--card);border-radius:10px;padding:14px;margin:12px 0;border-left:4px solid var(--acc)}
+input,select,button{font:inherit;padding:9px 11px;border-radius:6px;border:1px solid var(--line);background:#12202a;color:var(--fg);margin:3px 0;max-width:100%}
+button{background:var(--acc);color:#251a00;border:0;font-weight:700;cursor:pointer}
+button.s{background:#35505a;color:var(--fg)} button.d{background:var(--zom);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #fff}
+table{width:100%;border-collapse:collapse}
+td,th{padding:7px 6px;text-align:left;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.b{padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700}
+.human{background:var(--hum)} .zombie{background:var(--zom)} .off{background:#555}
+.qr{background:#fff;padding:8px;display:inline-block;border-radius:6px}
+.qrs{display:flex;flex-wrap:wrap;gap:12px}
+.mut{color:var(--mut)}
+#reader{max-width:320px;margin:8px 0}
+.status{font-size:28px;font-weight:800;padding:8px 14px;border-radius:8px;display:inline-block}
+@media print{.noprint{display:none!important}body{background:#fff;color:#000}.card{background:#fff;border:1px solid #999}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+</head><body><div id="app"></div>
+<script>
+// ====== PUT YOUR SUPABASE DETAILS HERE (Project Settings > API). Use the anon/public key ONLY. ======
+const CFG={url:'YOUR_SUPABASE_URL',key:'YOUR_SUPABASE_ANON_KEY'};
+// ===================================================================================================
+const sb=supabase.createClient(CFG.url,CFG.key);
+const app=document.getElementById('app'),$=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const BASE=location.href.split('#')[0];
+const rpc=async(n,a={})=>{const{data,error}=await sb.rpc(n,a);if(error)throw new Error(error.message);return data};
+const q=async p=>{const{data,error}=await p;if(error)throw new Error(error.message);return data};
+const secret=()=>{try{return localStorage.getItem('secret')}catch(e){return null}};
+const drawQR=()=>document.querySelectorAll('[data-qr]').forEach(e=>{e.innerHTML='';new QRCode(e,{text:e.dataset.qr,width:+e.dataset.s||140,height:+e.dataset.s||140})});
+const qrBox=(url,label,s)=>`<div style="text-align:center"><div class="qr" data-qr="${esc(url)}" data-s="${s||140}"></div><div>${esc(label)}</div></div>`;
+const board=r=>`<table><tr><th>Team<th>Humans alive<th>Zombies<th>Points</tr>${r.map(t=>`<tr><td><span style="color:${esc(t.color)}">●</span> ${esc(t.team)}<td>${t.humans}<td>${t.zombies}<td>${t.points}</tr>`).join('')||'<tr><td colspan=4 class=mut>No teams yet</tr>'}</table>`;
+let timer,scanner;
+function stopScan(){if(scanner){scanner.stop().catch(()=>{});scanner=null}}
+
+async function route(){
+  clearInterval(timer);stopScan();
+  const [,a,b]=location.hash.split('/');
+  try{
+    if(a==='join')return await join(b);
+    if(a==='c')return await codeLink(b);
+    if(a==='admin')return await admin();
+    return await home();
+  }catch(e){app.innerHTML=`<div class="card">${esc(e.message)}<p><a href="#/" style="color:var(--acc)">Back to start</a></p></div>`}
+}
+addEventListener('hashchange',route);route();
+
+async function home(){
+  if(secret())return player();
+  app.innerHTML=`<div class="card"><h1>Outbreak</h1><p>To join a game, scan a registration QR code from your game host.</p><a style="color:var(--acc)" href="#/admin">Admin login</a></div>`;
+}
+
+// ---------- Player ----------
+async function join(code){
+  const i=await rpc('invite_info',{p_code:code});
+  app.innerHTML=`<div class="card"><h2>Join ${esc(i.game)}</h2><p class="mut">Your team is permanent once you join.</p>
+  <input id="nm" placeholder="Your name" maxlength="40"><br>
+  ${i.teams.map(t=>`<label style="display:block;padding:4px 0"><input type="radio" name="tm" value="${t.id}" ${i.teams.length==1?'checked':''}> <span style="color:${esc(t.color)}">●</span> ${esc(t.name)}</label>`).join('')}
+  <button onclick="reg('${esc(code)}')">Join game</button></div>`;
+}
+async function reg(code){
+  const nm=$('#nm').value.trim(),tm=document.querySelector('[name=tm]:checked');
+  if(!nm||!tm)return alert('Enter your name and pick a team.');
+  try{const r=await rpc('register_player',{p_invite:code,p_name:nm,p_team:tm.value});localStorage.setItem('secret',r.secret);location.hash='#/'}catch(e){alert(e.message)}
+}
+async function codeLink(code){
+  if(!secret()){app.innerHTML=`<div class="card">Register for the game first using a registration QR code, then scan this code again.</div>`;return}
+  await doScan(code);location.hash='#/';
+}
+async function doScan(text){
+  const code=String(text).trim().split('/').pop();
+  try{alert(await rpc('scan',{p_secret:secret(),p_code:code}))}catch(e){alert(e.message)}
+  if(location.hash.startsWith('#/c/'))return; player();
+}
+async function startScan(){
+  $('#reader').hidden=false;scanner=new Html5Qrcode('reader');
+  try{await scanner.start({facingMode:'environment'},{fps:10,qrbox:220},t=>{stopScan();doScan(t)})}
+  catch(e){alert('Camera unavailable: '+e)}
+}
+async function player(){
+  const s=await rpc('my_status',{p_secret:secret()});
+  const z=s.status==='zombie';
+  app.innerHTML=`<div class="card"><div class="row"><h2 style="flex:1">${esc(s.name)}</h2><span class="status ${s.status}">${z?'ZOMBIE':'HUMAN'}</span></div>
+  <div class="mut">${esc(s.game)} · team ${esc(s.team)} · ${s.points} points</div>
+  ${s.disabled?'<p style="color:var(--acc)"><b>Your account has been disabled by the host.</b></p>':''}</div>
+  ${!s.disabled?`<div class="card"><button onclick="startScan()">Scan a code</button>
+  <div class="row"><input id="mc" placeholder="or type a code"><button class="s" onclick="doScan($('#mc').value)">Submit</button></div><div id="reader" hidden></div>
+  <p class="mut">${z?'Scan a human’s QR to capture them, or scan any collectible.':'Scan collectibles to earn points. If you are captured, hand your code to the zombie.'}</p></div>
+  ${!z&&!s.code_disabled?`<div class="card"><h3>Your QR code</h3>${qrBox(BASE+'#/c/'+s.code,s.name,200)}</div>`:''}`:''}
+  <div class="card"><h3>Scoreboard</h3><div id="board"></div></div>
+  <div class="card"><h3>Your history</h3>${s.history.map(h=>`<div>${h.kind==='capture'?'Captured':'Collected'} ${esc(h.what)} <span class="mut">+${h.points}</span></div>`).join('')||'<span class="mut">Nothing yet</span>'}</div>`;
+  drawQR();
+  const ref=async()=>{try{$('#board').innerHTML=board(await rpc('scoreboard',{p_game:s.game_id}))}catch(e){}};
+  ref();timer=setInterval(ref,20000);
+}
+
+// ---------- Admin ----------
+let G=null,TAB='teams';
+async function admin(){
+  const{data:{session}}=await sb.auth.getSession();
+  if(!session){app.innerHTML=`<div class="card"><h2>Admin login</h2><input id="em" type="email" placeholder="Email"><br><input id="pw" type="password" placeholder="Password"><br><button onclick="login()">Log in</button></div>`;return}
+  if(!await rpc('is_admin')){app.innerHTML=`<div class="card">This account is not an admin.<p><button class="s" onclick="logout()">Log out</button></p></div>`;return}
+  const games=await q(sb.from('games').select('*').order('created_at'));
+  if(!games.find(g=>g.id===G))G=games[0]?.id||null;
+  const cur=games.find(g=>g.id===G);
+  app.innerHTML=`<div class="card noprint"><div class="row"><select onchange="G=this.value;admin()">${games.map(g=>`<option value="${g.id}" ${g.id===G?'selected':''}>${esc(g.name)}</option>`).join('')||'<option>No games</option>'}</select>
+  <button class="s" onclick="newGame()">New game</button>${cur?`<button class="s" onclick="setPts(${cur.capture_points})">Capture points: ${cur.capture_points}</button>`:''}<button class="s" onclick="logout()">Log out</button></div>
+  ${G?`<div class="row">${['teams','invites','items','players','board'].map(t=>`<button class="${t===TAB?'':'s'}" onclick="TAB='${t}';admin()">${t}</button>`).join('')}</div>`:''}</div><div id="tab"></div>`;
+  if(G)await tabs[TAB]();
+  drawQR();
+}
+const tabs={
+  async teams(){
+    const t=await q(sb.from('teams').select('*').eq('game_id',G).order('name'));
+    $('#tab').innerHTML=`<div class="card"><div class="row"><input id="tn" placeholder="Team name"><input id="tc" type="color" value="#b5483a"><button onclick="addTeam()">Add team</button></div></div>
+    <div class="card">${t.map(x=>`<div class="row"><span style="color:${esc(x.color)}">●</span> <span style="flex:1">${esc(x.name)}</span><button class="s" onclick="del('teams','${x.id}')">Delete</button></div>`).join('')||'<span class="mut">No teams yet. Add one first.</span>'}</div>`;
+  },
+  async invites(){
+    const[t,i]=await Promise.all([q(sb.from('teams').select('*').eq('game_id',G)),q(sb.from('invites').select('*,teams(name)').eq('game_id',G).order('code'))]);
+    $('#tab').innerHTML=`<div class="card noprint"><h3>New registration code</h3><div class="row"><select id="it"><option value="">Player chooses team</option>${t.map(x=>`<option value="${x.id}">${esc(x.name)} only</option>`).join('')}</select>
+    <input id="im" type="number" min="1" placeholder="Max uses (blank = unlimited)"><button onclick="addInvite()">Create</button></div></div>
+    <div class="card"><button class="s noprint" onclick="print()">Print</button><div class="qrs">${i.map(x=>`<div>${qrBox(BASE+'#/join/'+x.code,(x.teams?.name||'Any team')+' · '+x.uses+'/'+(x.max_uses??'∞')+(x.disabled?' · DISABLED':''),130)}
+    <div class="noprint"><button class="s" onclick="upd('invites','${x.code}',{disabled:${!x.disabled}},'code')">${x.disabled?'Enable':'Disable'}</button> <button class="s" onclick="del('invites','${x.code}','code')">Delete</button></div></div>`).join('')||'<span class="mut">None yet</span>'}</div></div>`;
+  },
+  async items(){
+    const c=await q(sb.from('collectibles').select('*').eq('game_id',G).order('name'));
+    $('#tab').innerHTML=`<div class="card noprint"><h3>New collectible</h3><div class="row"><input id="cn" placeholder="Item name"><input id="cp" type="number" value="5" style="width:90px"><button onclick="addItem()">Create</button></div></div>
+    <div class="card"><button class="s noprint" onclick="print()">Print</button><div class="qrs">${c.map(x=>`<div>${qrBox(BASE+'#/c/'+x.code,x.name+' · '+x.points+' pts'+(x.disabled?' · DISABLED':''),130)}
+    <div class="noprint"><button class="s" onclick="upd('collectibles','${x.code}',{disabled:${!x.disabled}},'code')">${x.disabled?'Enable':'Disable'}</button> <button class="s" onclick="del('collectibles','${x.code}','code')">Delete</button></div></div>`).join('')||'<span class="mut">None yet</span>'}</div></div>`;
+  },
+  async players(){
+    const p=await q(sb.from('players').select('*,teams(name)').eq('game_id',G).order('name'));
+    $('#tab').innerHTML=`<div class="card" style="overflow-x:auto"><table><tr><th>Player<th>Team<th>Status<th>Actions</tr>${p.map(x=>`<tr><td>${esc(x.name)}${x.disabled?' <span class="b off">disabled</span>':''}${x.code_disabled?' <span class="b off">QR off</span>':''}<td>${esc(x.teams?.name)}<td><span class="b ${x.status}">${x.status}</span>
+    <td><button class="s" onclick="upd('players','${x.id}',{status:'${x.status==='human'?'zombie':'human'}'})">Make ${x.status==='human'?'zombie':'human'}</button>
+    <button class="s" onclick="upd('players','${x.id}',{disabled:${!x.disabled}})">${x.disabled?'Enable':'Disable'}</button>
+    <button class="s" onclick="upd('players','${x.id}',{code_disabled:${!x.code_disabled}})">${x.code_disabled?'QR on':'QR off'}</button>
+    <details><summary>QR</summary>${qrBox(BASE+'#/c/'+x.code,x.name,110)}</details></tr>`).join('')||'<tr><td class=mut>No players yet</tr>'}</table></div>`;
+  },
+  async board(){$('#tab').innerHTML=`<div class="card"><h3>Scoreboard</h3>${board(await rpc('scoreboard',{p_game:G}))}<button class="s" onclick="admin()">Refresh</button></div>`}
+};
+const run=async f=>{try{await f();admin()}catch(e){alert(e.message)}};
+const login=async()=>{const{error}=await sb.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});error?alert(error.message):admin()};
+const logout=async()=>{await sb.auth.signOut();admin()};
+const newGame=()=>{const n=prompt('Game name?');if(n)run(async()=>{const r=await q(sb.from('games').insert({name:n}).select());G=r[0].id})};
+const setPts=c=>{const n=parseInt(prompt('Points for capturing a human?',c));if(n>=0)run(()=>q(sb.from('games').update({capture_points:n}).eq('id',G)))};
+const addTeam=()=>{const n=$('#tn').value.trim();if(n)run(()=>q(sb.from('teams').insert({game_id:G,name:n,color:$('#tc').value})))};
+const addInvite=()=>run(()=>q(sb.from('invites').insert({game_id:G,team_id:$('#it').value||null,max_uses:parseInt($('#im').value)||null})));
+const addItem=()=>{const n=$('#cn').value.trim();if(n)run(()=>q(sb.from('collectibles').insert({game_id:G,name:n,points:parseInt($('#cp').value)||0})))};
+const upd=(t,id,patch,k='id')=>run(()=>q(sb.from(t).update(patch).eq(k,id)));
+const del=(t,id,k='id')=>{if(confirm('Delete this permanently?'))run(()=>q(sb.from(t).delete().eq(k,id)))};
+</script></body></html>
