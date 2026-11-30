@@ -151,9 +151,9 @@ const tabs={
   },
   async board(){$('#tab').innerHTML=`<div class="card"><h3>Scoreboard</h3>${board(await rpc('scoreboard',{p_game:G}))}<button class="s" onclick="admin()">Refresh</button></div>`}
 };
-const run=async f=>{try{await f();admin()}catch(e){alert(e.message)}};
-const login=async()=>{const{error}=await sb.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});error?alert(error.message):admin()};
-const logout=async()=>{await sb.auth.signOut();admin()};
+const run=async f=>{try{await f();await route()}catch(e){alert(e.message)}};
+const login=async()=>{try{const{error}=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});if(error)throw error;await route()}catch(e){alert('Login problem: '+e.message)}};
+const logout=async()=>{try{await sb.auth.signOut()}catch(e){}route()};
 const newGame=()=>{const n=prompt('Game name?');if(n)run(async()=>{const r=await q(sb.from('games').insert({name:n}).select());G=r[0].id})};
 const setPts=c=>{const n=parseInt(prompt('Points for capturing a human?',c));if(n>=0)run(()=>q(sb.from('games').update({capture_points:n}).eq('id',G)))};
 const addTeam=()=>{const n=$('#tn').value.trim();if(n)run(()=>q(sb.from('teams').insert({game_id:G,name:n,color:$('#tc').value})))};
