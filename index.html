@@ -29,7 +29,7 @@ th{color:var(--mut);font-weight:600}
 td,th{padding:9px 8px;text-align:left;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
 td button{padding:5px 10px;font-size:13px;margin:2px 0}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.b{padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.b{text-transform:capitalize;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600}
 .b.human{background:#d9efe5;color:#145a3f}.b.zombie{background:#f6dcd8;color:#8c2a1f}.b.off{background:#e6e9e8;color:#4a5953}
 .hero{border-radius:12px;padding:22px 20px;color:#fff;margin:14px 0}
 .hero.human{background:var(--hum)}.hero.zombie{background:var(--zom)}
@@ -42,6 +42,7 @@ td button{padding:5px 10px;font-size:13px;margin:2px 0}
 .qr{background:#fff;padding:8px;display:inline-block;border:1px solid var(--line);border-radius:6px}
 .qrs{display:flex;flex-wrap:wrap;gap:14px}
 .mut{color:var(--mut)}
+.find{padding:9px 0;border-bottom:1px solid var(--line)}
 .err{color:var(--zom);margin:6px 0}
 #reader{width:100%;max-width:420px;border-radius:10px;overflow:hidden;margin:10px 0}
 @media print{.top,.noprint{display:none!important}body{background:#fff}.card{border:1px solid #999}}
@@ -65,16 +66,17 @@ const q=async p=>{const{data,error}=await p;if(error)throw new Error(error.messa
 const drawQR=()=>document.querySelectorAll('[data-qr]').forEach(e=>{e.innerHTML='';new QRCode(e,{text:e.dataset.qr,width:+e.dataset.s||140,height:+e.dataset.s||140})});
 const qrBox=(url,label,s)=>`<div style="text-align:center"><div class="qr" data-qr="${esc(url)}" data-s="${s||140}"></div><div>${esc(label)}</div></div>`;
 const f1=n=>+(+n).toFixed(1);
-const board=r=>`<table><tr><th>Team<th>Humans alive<th>Zombies<th>Top 10 bonus<th>Points</tr>${r.map(t=>`<tr><td><span style="color:${esc(t.color)}">●</span> ${esc(t.team)}<td>${t.humans}<td>${t.zombies}<td>${f1(t.bonus)}<td><b>${f1(t.points)}</b></tr>`).join('')||'<tr><td colspan=5 class=mut>No teams yet</tr>'}</table>`;
+const board=r=>`<table><tr><th>Team<th>Humans Alive<th>Zombies<th>Top 10 Bonus<th>Points</tr>${r.map(t=>`<tr><td><span style="color:${esc(t.color)}">●</span> ${esc(t.team)}<td>${t.humans}<td>${t.zombies}<td>${f1(t.bonus)}<td><b>${f1(t.points)}</b></tr>`).join('')||'<tr><td colspan=5 class=mut>No teams yet</tr>'}</table>`;
 const lead=r=>{const rows=r.filter(x=>x.rnk<=10||x.is_me);
-  return `<table><tr><th>#<th>Player<th>Team<th>Points<th>Team bonus</tr>${rows.map(x=>`<tr${x.is_me?' style="background:#fff6dc"':''}><td>${x.rnk}<td>${esc(x.name)} <span class="b ${x.status}">${x.status}</span><td><span style="color:${esc(x.color)}">●</span> ${esc(x.team)}<td>${f1(x.points)}<td>${x.bonus>0?'+'+f1(x.bonus):'–'}</tr>`).join('')||'<tr><td colspan=5 class=mut>No points earned yet</tr>'}</table>`};
+  return `<table><tr><th>#<th>Player<th>Team<th>Points<th>Team Bonus</tr>${rows.map(x=>`<tr${x.is_me?' style="background:#fff6dc"':''}><td>${x.rnk}<td>${esc(x.name)} <span class="b ${x.status}">${x.status}</span><td><span style="color:${esc(x.color)}">●</span> ${esc(x.team)}<td>${f1(x.points)}<td>${x.bonus>0?'+'+f1(x.bonus):'–'}</tr>`).join('')||'<tr><td colspan=5 class=mut>No points earned yet</tr>'}</table>`};
+const finds=r=>r.length?r.map(x=>`<div class="find"><b>${esc(x.player)}</b> <span class="mut">(<span style="color:${esc(x.color)}">●</span> ${esc(x.team)})</span> collected <b>${esc(x.item)}</b> <span class="b human">+${f1(x.points)} points</span> <span class="mut">${new Date(x.found_at).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span></div>`).join(''):'<span class="mut">No high-value items collected yet</span>';
 const getSession=async()=>(await sb.auth.getSession()).data.session;
 let timer,scanner;
 function stopScan(){if(scanner){scanner.stop().catch(()=>{});scanner=null}}
 
 async function route(){
   clearInterval(timer);stopScan();
-  try{$('#hnav').innerHTML=(await getSession())?'<button onclick="logout()">Log out</button>':''}catch(e){}
+  try{$('#hnav').innerHTML=(await getSession())?'<button onclick="logout()">Log Out</button>':''}catch(e){}
   const [,a,b]=location.hash.split('/');
   if(a==='c'&&b){sessionStorage.setItem('pending',b);history.replaceState(null,'',BASE)}   // opened from a phone camera scan
   try{return a==='admin'?await admin():await home()}
@@ -87,7 +89,7 @@ function authView(){
   app.innerHTML=`<div class="card" style="max-width:420px;margin:40px auto"><h1>Outbreak</h1><p class="mut">Sign up with your email to play, or log in to continue.</p>
   <label>Email<br><input id="em" type="email" autocomplete="email" style="width:100%"></label><br>
   <label>Password<br><input id="pw" type="password" autocomplete="current-password" placeholder="At least 6 characters" style="width:100%"></label>
-  <div class="row" style="margin-top:10px"><button onclick="auth('in')">Log in</button><button class="s" onclick="auth('up')">Create account</button></div></div>`;
+  <div class="row" style="margin-top:10px"><button onclick="auth('in')">Log In</button><button class="s" onclick="auth('up')">Create Account</button></div></div>`;
 }
 async function auth(mode){
   const email=$('#em').value.trim(),password=$('#pw').value;
@@ -105,9 +107,9 @@ async function home(){if(!await getSession())return authView();return player()}
 const code_of=t=>String(t).trim().split('/').pop();
 async function doScan(text){try{alert(await rpc('scan',{p_code:code_of(text)}))}catch(e){alert(e.message)}}
 let FACING='environment';
-const camLabel=m=>`<label class="btn">Scan from a photo<input type="file" accept="image/*" hidden onchange="scanFile(this,'${m}')"></label>`;
+const camLabel=m=>`<label class="btn">Scan from a Photo<input type="file" accept="image/*" hidden onchange="scanFile(this,'${m}')"></label>`;
 const camUI=m=>`<div id="reader" hidden></div><div id="filescan" hidden></div><div id="camerr" class="err"></div>
-<div id="camtools" class="row" hidden><button class="s" onclick="FACING=FACING==='user'?'environment':'user';startScan('${m}')">Switch camera</button><button class="s" onclick="stopScan();$('#reader').hidden=true;$('#camtools').hidden=true">Close camera</button></div>`;
+<div id="camtools" class="row" hidden><button class="s" onclick="FACING=FACING==='user'?'environment':'user';startScan('${m}')">Switch Camera</button><button class="s" onclick="stopScan();$('#reader').hidden=true;$('#camtools').hidden=true">Close Camera</button></div>`;
 const recentScan={};
 function gotCode(mode,t){
   const c=code_of(t);if(recentScan[c]>Date.now()-5000)return;recentScan[c]=Date.now();   // camera can fire twice for one QR
@@ -130,9 +132,9 @@ async function scanFile(inp,mode){
   inp.value='';
 }
 function claimView(){
-  app.innerHTML=`<div class="card"><h2>Register your card</h2><p class="mut">Enter your name, then scan the QR code on your team card. Your team is set by the card and can't be changed.</p>
+  app.innerHTML=`<div class="card"><h2>Register Your Card</h2><p class="mut">Enter your name, then scan the QR code on your team card. Your team is set by the card and can't be changed.</p>
   <input id="nm" maxlength="40" placeholder="Your name" style="width:100%;max-width:360px">
-  <div class="row" style="margin-top:8px"><button onclick="startScan('claim')">Scan my card</button>${camLabel('claim')}</div>${camUI('claim')}
+  <div class="row" style="margin-top:8px"><button onclick="startScan('claim')">Scan My Card</button>${camLabel('claim')}</div>${camUI('claim')}
   <div class="row"><input id="cc" placeholder="or type the card code" value="${esc(sessionStorage.getItem('pending')||'')}"><button class="s" onclick="claim()">Register</button></div></div>`;
 }
 async function claim(){
@@ -147,16 +149,17 @@ async function player(){
   if(pend){sessionStorage.removeItem('pending');await doScan(pend);s=await rpc('my_status')}
   const z=s.status==='zombie';
   const play=s.disabled?`<div class="card"><b>Your account has been disabled by the host.</b></div>`:
-  `<div class="card"><button class="big" onclick="startScan('play')">${z?'Scan a human to capture':'Scan a found item'}</button>
+  `<div class="card"><button class="big" onclick="startScan('play')">${z?'Scan a Human to Capture':'Scan a Found Item'}</button>
   <div class="row" style="margin-top:8px">${camLabel('play')}<input id="mc" placeholder="or type a code" style="flex:1;min-width:140px"><button class="s" onclick="doScan($('#mc').value).then(player)">Submit</button></div>${camUI('play')}
   <p class="mut">${z?'Zombies capture humans by scanning their QR code. Zombies cannot collect items.':'Scan items you find to earn points. If a zombie scans your QR code, you become a zombie.'}</p></div>
-  ${!z&&!s.code_disabled?`<div class="card"><h3>Your QR code</h3><p class="mut">This is what a zombie scans to capture you.</p>${qrBox(BASE+'#/c/'+s.code,s.name,200)}</div>`:''}`;
-  app.innerHTML=`<section class="hero ${s.status}"><div class="state">${z?'Zombie':'Human'}</div><div class="meta"><b>${esc(s.name)}</b> · Team ${esc(s.team)} · ${+(s.points+s.survivor).toFixed(1)} points<br>${esc(s.game)} · captures and items ${s.points}, survivor share ${s.survivor}</div></section>${play}
+  ${!z&&!s.code_disabled?`<div class="card"><h3>Your QR Code</h3><p class="mut">This is what a zombie scans to capture you.</p>${qrBox(BASE+'#/c/'+s.code,s.name,200)}</div>`:''}`;
+  app.innerHTML=`<section class="hero ${s.status}"><div class="state">${z?'Zombie':'Human'}</div><div class="meta"><b>${esc(s.name)}</b> · Team ${esc(s.team)} · ${+(s.points+s.survivor).toFixed(1)} points<br>${esc(s.game)} · Captures and Items: ${s.points} · Survivor Share: ${s.survivor}</div></section>${play}
   <div class="card"><h3>Scoreboard</h3><div id="board"></div></div>
-  <div class="card"><h3>Player leaderboard</h3><p class="mut">Humans and zombies together. The top 10 players earn bonus points for their team. Zombies keep their capture and item points but lose the survivor share.</p><div id="lead"></div></div>
-  <div class="card"><h3>Your history</h3>${s.history.map(h=>`<div>${h.kind==='capture'?'Captured':'Collected'} ${esc(h.what)} <span class="mut">+${h.points}</span></div>`).join('')||'<span class="mut">Nothing yet</span>'}</div>`;
+  <div class="card"><h3>Player Leaderboard</h3><p class="mut">Humans and zombies together. The top 10 players earn bonus points for their team. Zombies keep their capture and item points but lose the survivor share.</p><div id="lead"></div></div>
+  <div class="card"><h3>Big Finds</h3><p class="mut">Items worth more than the standard item value show up here when they are collected.</p><div id="finds"></div></div>
+  <div class="card"><h3>Your History</h3>${s.history.map(h=>`<div>${h.kind==='capture'?'Captured':'Collected'} ${esc(h.what)} <span class="mut">+${h.points}</span></div>`).join('')||'<span class="mut">Nothing yet</span>'}</div>`;
   drawQR();
-  const ref=async()=>{try{$('#board').innerHTML=board(await rpc('scoreboard',{p_game:s.game_id}));$('#lead').innerHTML=lead(await rpc('player_scores',{p_game:s.game_id}))}catch(e){}};
+  const ref=async()=>{try{$('#board').innerHTML=board(await rpc('scoreboard',{p_game:s.game_id}));$('#lead').innerHTML=lead(await rpc('player_scores',{p_game:s.game_id}));$('#finds').innerHTML=finds(await rpc('big_finds',{p_game:s.game_id}))}catch(e){}};
   ref();timer=setInterval(ref,20000);
 }
 
@@ -164,12 +167,12 @@ async function player(){
 let G=null,TAB='teams';
 async function admin(){
   if(!await getSession())return authView();
-  if(!await rpc('is_admin')){app.innerHTML=`<div class="card">This account is not an admin.<p><a style="color:var(--acc)" href="#/">Go to the game</a> · <button class="s" onclick="logout()">Log out</button></p></div>`;return}
+  if(!await rpc('is_admin')){app.innerHTML=`<div class="card">This account is not an admin.<p><a style="color:var(--acc)" href="#/">Go to the Game</a> · <button class="s" onclick="logout()">Log Out</button></p></div>`;return}
   const games=await q(sb.from('games').select('*').order('created_at'));
   if(!games.find(g=>g.id===G))G=games[0]?.id||null;
   const cur=games.find(g=>g.id===G);
-  app.innerHTML=`<div class="card noprint"><div class="row"><select onchange="G=this.value;route()">${games.map(g=>`<option value="${g.id}" ${g.id===G?'selected':''}>${esc(g.name)}</option>`).join('')||'<option>No games</option>'}</select>
-  <button class="s" onclick="newGame()">New game</button></div>
+  app.innerHTML=`<div class="card noprint"><div class="row"><select onchange="G=this.value;route()">${games.map(g=>`<option value="${g.id}" ${g.id===G?'selected':''}>${esc(g.name)}</option>`).join('')||'<option>No Games</option>'}</select>
+  <button class="s" onclick="newGame()">New Game</button></div>
   ${G?`<div class="tabs">${['teams','cards','items','players','scoring','board'].map(t=>`<button class="${t===TAB?'on':''}" onclick="TAB='${t}';route()">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div>`:''}</div><div id="tab"></div>`;
   if(G)await tabs[TAB]();
   drawQR();
@@ -178,53 +181,53 @@ const teamOpts=t=>t.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).jo
 const tabs={
   async teams(){
     const t=await q(sb.from('teams').select('*').eq('game_id',G).order('name'));
-    $('#tab').innerHTML=`<div class="card"><div class="row"><input id="tn" placeholder="Team name"><input id="tc" type="color" value="#b5483a"><button onclick="addTeam()">Add team</button></div></div>
+    $('#tab').innerHTML=`<div class="card"><div class="row"><input id="tn" placeholder="Team name"><input id="tc" type="color" value="#b5483a"><button onclick="addTeam()">Add Team</button></div></div>
     <div class="card">${t.map(x=>`<div class="row"><span style="color:${esc(x.color)}">●</span> <span style="flex:1">${esc(x.name)}</span><button class="s" onclick="del('teams','${x.id}')">Delete</button></div>`).join('')||'<span class="mut">No teams yet. Add one first.</span>'}</div>`;
   },
   async cards(){
     const t=await q(sb.from('teams').select('*').eq('game_id',G).order('name'));
-    $('#tab').innerHTML=`<div class="card"><h3>Player cards</h3><p class="mut">Each card is a QR a player scans after signing up. It fixes their team.</p>
-    <div class="row"><select id="ct">${teamOpts(t)}</select><input id="cq" type="number" min="1" max="200" value="20" style="width:90px"><button onclick="genCards()">Generate cards</button></div></div>
-    <div class="card"><h3>Download cards to print</h3><div class="row"><select id="et">${teamOpts(t)}</select>
-    <label><input type="checkbox" id="ea"> include registered cards</label></div>
+    $('#tab').innerHTML=`<div class="card"><h3>Player Cards</h3><p class="mut">Each card is a QR a player scans after signing up. It fixes their team.</p>
+    <div class="row"><select id="ct">${teamOpts(t)}</select><input id="cq" type="number" min="1" max="200" value="20" style="width:90px"><button onclick="genCards()">Generate Cards</button></div></div>
+    <div class="card"><h3>Download Cards to Print</h3><div class="row"><select id="et">${teamOpts(t)}</select>
+    <label><input type="checkbox" id="ea"> Include Registered Cards</label></div>
     <div class="row"><button class="s" onclick="exportCards('pdf')">Download PDF</button><button class="s" onclick="exportCards('xlsx')">Download Excel</button></div></div>`;
   },
   async items(){
     const[c,g,cl,pl]=await Promise.all([q(sb.from('collectibles').select('*').eq('game_id',G).order('name')),q(sb.from('games').select('item_points').eq('id',G).single()),q(sb.from('claims').select('collectible_code,players!player_id(name)').eq('game_id',G).not('collectible_code','is',null)),q(sb.from('players').select('id,name,status,teams(name)').eq('game_id',G).not('user_id','is',null).eq('disabled',false).order('name'))]);
     c.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
     const got=Object.fromEntries(cl.map(x=>[x.collectible_code,x.players?.name||'a player']));
-    $('#tab').innerHTML=`<div class="card noprint"><h3>New collectible</h3><div class="row"><input id="cn" placeholder="Item name"><input id="cq" type="number" min="1" max="100" value="1" style="width:80px" aria-label="How many codes"><input id="cp" type="number" min="0" placeholder="Default (${g.item_points})" style="width:140px"><button onclick="addItem()">Create</button></div>
+    $('#tab').innerHTML=`<div class="card noprint"><h3>New Collectible</h3><div class="row"><input id="cn" placeholder="Item name"><input id="cq" type="number" min="1" max="100" value="1" style="width:80px" aria-label="How many codes"><input id="cp" type="number" min="0" placeholder="Default (${g.item_points})" style="width:140px"><button onclick="addItem()">Create</button></div>
     <p class="mut">Each QR code can be collected by only one player, so make as many codes as you need. Making several at once numbers them (Car 1, Car 2, Car 3…) and carries on from the highest existing number. Leave points blank to use the game's item value (change it in Scoring).</p></div>
-    <div class="card noprint"><h3>Register an item for a player</h3><p class="mut">For when a player found an item but could not scan it. Works for a player on any team, and each item code is still single-use.</p>
-    <select id="ap"><option value="">Choose a player…</option>${pl.map(x=>`<option value="${x.id}">${esc(x.name)} · ${esc(x.teams?.name)} · ${x.status}</option>`).join('')}</select>
-    <div class="row" style="margin-top:6px"><button onclick="startScan('award')">Scan item</button>${camLabel('award')}<input id="ac" placeholder="or type the item code"><button class="s" onclick="awardItem()">Register item</button></div>${camUI('award')}
+    <div class="card noprint"><h3>Register an Item for a Player</h3><p class="mut">For when a player found an item but could not scan it. Works for a player on any team, and each item code is still single-use.</p>
+    <select id="ap"><option value="">Choose a Player…</option>${pl.map(x=>`<option value="${x.id}">${esc(x.name)} · ${esc(x.teams?.name)} · ${x.status}</option>`).join('')}</select>
+    <div class="row" style="margin-top:6px"><button onclick="startScan('award')">Scan Item</button>${camLabel('award')}<input id="ac" placeholder="or type the item code"><button class="s" onclick="awardItem()">Register Item</button></div>${camUI('award')}
     <label><input type="checkbox" id="af"> Allow even if the player is a zombie</label></div>
-    <div class="card"><button class="s noprint" onclick="print()">Print / save as PDF</button><div class="qrs">${c.map(x=>`<div>${qrBox(BASE+'#/c/'+x.code,x.name+' · '+(x.points??g.item_points)+' pts'+(x.points==null?'':' (custom)')+(got[x.code]?' · COLLECTED by '+got[x.code]:'')+(x.disabled?' · DISABLED':''),130)}
+    <div class="card"><button class="s noprint" onclick="print()">Print / Save as PDF</button><div class="qrs">${c.map(x=>`<div>${qrBox(BASE+'#/c/'+x.code,x.name+' · '+(x.points??g.item_points)+' pts'+(x.points==null?'':' (custom)')+(got[x.code]?' · Collected by '+got[x.code]:'')+(x.disabled?' · Disabled':''),130)}
     <div class="noprint"><button class="s" onclick="upd('collectibles','${x.code}',{disabled:${!x.disabled}},'code')">${x.disabled?'Enable':'Disable'}</button> <button class="s" onclick="del('collectibles','${x.code}','code')">Delete</button></div></div>`).join('')||'<span class="mut">None yet</span>'}</div></div>`;
   },
   async players(){
     const[p,n]=await Promise.all([q(sb.from('players').select('*,teams(name)').eq('game_id',G).not('user_id','is',null).order('name')),
       sb.from('players').select('id',{count:'exact',head:true}).eq('game_id',G).is('user_id',null)]);
     $('#tab').innerHTML=`<div class="card" style="overflow-x:auto"><p class="mut">${n.count||0} printed cards not registered yet.</p><table><tr><th>Player<th>Team<th>Status<th>Actions</tr>${p.map(x=>`<tr><td>${esc(x.name)}<br><span class="mut">${esc(x.email)}</span>${x.disabled?' <span class="b off">disabled</span>':''}${x.code_disabled?' <span class="b off">QR off</span>':''}<td>${esc(x.teams?.name)}<td><span class="b ${x.status}">${x.status}</span>
-    <td><button class="s" onclick="upd('players','${x.id}',{status:'${x.status==='human'?'zombie':'human'}'})">Make ${x.status==='human'?'zombie':'human'}</button>
+    <td><button class="s" onclick="upd('players','${x.id}',{status:'${x.status==='human'?'zombie':'human'}'})">Make ${x.status==='human'?'Zombie':'Human'}</button>
     <button class="s" onclick="upd('players','${x.id}',{disabled:${!x.disabled}})">${x.disabled?'Enable':'Disable'}</button>
-    <button class="s" onclick="upd('players','${x.id}',{code_disabled:${!x.code_disabled}})">${x.code_disabled?'QR on':'QR off'}</button>
-    <button class="s" onclick="if(confirm('Unlink this card from the player so it can be registered again?'))upd('players','${x.id}',{user_id:null,name:null,email:null,status:'human'})">Reset card</button></tr>`).join('')||'<tr><td class=mut>No registered players yet</tr>'}</table></div>`;
+    <button class="s" onclick="upd('players','${x.id}',{code_disabled:${!x.code_disabled}})">${x.code_disabled?'QR On':'QR Off'}</button>
+    <button class="s" onclick="if(confirm('Unlink this card from the player so it can be registered again?'))upd('players','${x.id}',{user_id:null,name:null,email:null,status:'human'})">Reset Card</button></tr>`).join('')||'<tr><td class=mut>No registered players yet</tr>'}</table></div>`;
   },
   async scoring(){
     const g=await q(sb.from('games').select('*').eq('id',G).single());
     $('#tab').innerHTML=`<div class="card"><h3>Scoring</h3>
-    <label>Survivor points per player<br><input id="sv" type="number" min="0" value="${g.survivor_per_player}"></label>
+    <label>Survivor Points per Player<br><input id="sv" type="number" min="0" value="${g.survivor_per_player}"></label>
     <p class="mut">The survivor pool is this number × every registered player, shared equally between the humans still alive. With 10 players and the default of 10, the pool is 100. If 5 are still human, each gets 100 ÷ 5 = 20. It updates live as humans are captured.</p>
-    <label>Points for capturing a human<br><input id="cpt" type="number" min="0" value="${g.capture_points}"></label><br>
-    <label>Default points per item<br><input id="ipt" type="number" min="0" value="${g.item_points}"></label><br>
-    <label>Top player bonus (1st place)<br><input id="tb" type="number" min="0" value="${g.top_bonus}"></label>
+    <label>Points for Capturing a Human<br><input id="cpt" type="number" min="0" value="${g.capture_points}"></label><br>
+    <label>Default Points per Item<br><input id="ipt" type="number" min="0" value="${g.item_points}"></label><br>
+    <label>Top Player Bonus (1st Place)<br><input id="tb" type="number" min="0" value="${g.top_bonus}"></label>
     <p class="mut">The top 10 players earn bonus points for their team: this amount for 1st, down to a tenth of it for 10th (50 gives 50, 45, 40 ... 5). Tied players share a rank and its bonus.</p>
-    <button onclick="saveScoring()">Save scoring</button></div>`;
+    <button onclick="saveScoring()">Save Scoring</button></div>`;
   },
   async board(){
-    const[b,l]=await Promise.all([rpc('scoreboard',{p_game:G}),rpc('player_scores',{p_game:G})]);
-    $('#tab').innerHTML=`<div class="card"><h3>Scoreboard</h3>${board(b)}</div><div class="card"><h3>Player leaderboard</h3>${lead(l)}<button class="s" onclick="route()">Refresh</button></div>`}
+    const[b,l,f]=await Promise.all([rpc('scoreboard',{p_game:G}),rpc('player_scores',{p_game:G}),rpc('big_finds',{p_game:G})]);
+    $('#tab').innerHTML=`<div class="card"><h3>Scoreboard</h3>${board(b)}</div><div class="card"><h3>Player Leaderboard</h3>${lead(l)}</div><div class="card"><h3>Big Finds</h3>${finds(f)}<button class="s" onclick="route()">Refresh</button></div>`}
 };
 
 // ---------- Bulk cards: PDF and Excel ----------
