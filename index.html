@@ -108,9 +108,11 @@ let FACING='environment';
 const camLabel=m=>`<label class="btn">Scan from a photo<input type="file" accept="image/*" hidden onchange="scanFile(this,'${m}')"></label>`;
 const camUI=m=>`<div id="reader" hidden></div><div id="filescan" hidden></div><div id="camerr" class="err"></div>
 <div id="camtools" class="row" hidden><button class="s" onclick="FACING=FACING==='user'?'environment':'user';startScan('${m}')">Switch camera</button><button class="s" onclick="stopScan();$('#reader').hidden=true;$('#camtools').hidden=true">Close camera</button></div>`;
+const recentScan={};
 function gotCode(mode,t){
+  const c=code_of(t);if(recentScan[c]>Date.now()-5000)return;recentScan[c]=Date.now();   // camera can fire twice for one QR
   stopScan();$('#reader').hidden=true;$('#camtools').hidden=true;
-  if(mode==='claim'){$('#cc').value=code_of(t);if($('#nm').value.trim())claim()}else doScan(t).then(player);
+  if(mode==='claim'){$('#cc').value=code_of(t);if($('#nm').value.trim())claim()}else if(mode==='award'){$('#ac').value=c;if($('#ap').value)awardItem()}else doScan(t).then(player);
 }
 async function startScan(mode){
   stopScan();$('#camerr').textContent='';$('#reader').hidden=false;
@@ -188,10 +190,16 @@ const tabs={
     <div class="row"><button class="s" onclick="exportCards('pdf')">Download PDF</button><button class="s" onclick="exportCards('xlsx')">Download Excel</button></div></div>`;
   },
   async items(){
-    const[c,g]=await Promise.all([q(sb.from('collectibles').select('*').eq('game_id',G).order('name')),q(sb.from('games').select('item_points').eq('id',G).single())]);
-    $('#tab').innerHTML=`<div class="card noprint"><h3>New collectible</h3><div class="row"><input id="cn" placeholder="Item name"><input id="cp" type="number" min="0" placeholder="Default (${g.item_points})" style="width:140px"><button onclick="addItem()">Create</button></div>
-    <p class="mut">Leave points blank to use the game's item value (change it in Scoring).</p></div>
-    <div class="card"><button class="s noprint" onclick="print()">Print / save as PDF</button><div class="qrs">${c.map(x=>`<div>${qrBox(BASE+'#/c/'+x.code,x.name+' · '+(x.points??g.item_points)+' pts'+(x.points==null?'':' (custom)')+(x.disabled?' · DISABLED':''),130)}
+    const[c,g,cl,pl]=await Promise.all([q(sb.from('collectibles').select('*').eq('game_id',G).order('name')),q(sb.from('games').select('item_points').eq('id',G).single()),q(sb.from('claims').select('collectible_code,players(name)').eq('game_id',G).not('collectible_code','is',null)),q(sb.from('players').select('id,name,status,teams(name)').eq('game_id',G).not('user_id','is',null).eq('disabled',false).order('name'))]);
+    c.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+    const got=Object.fromEntries(cl.map(x=>[x.collectible_code,x.players?.name||'a player']));
+    $('#tab').innerHTML=`<div class="card noprint"><h3>New collectible</h3><div class="row"><input id="cn" placeholder="Item name"><input id="cq" type="number" min="1" max="100" value="1" style="width:80px" aria-label="How many codes"><input id="cp" type="number" min="0" placeholder="Default (${g.item_points})" style="width:140px"><button onclick="addItem()">Create</button></div>
+    <p class="mut">Each QR code can be collected by only one player, so make as many codes as you need. Making several at once numbers them (Car 1, Car 2, Car 3…) and carries on from the highest existing number. Leave points blank to use the game's item value (change it in Scoring).</p></div>
+    <div class="card noprint"><h3>Register an item for a player</h3><p class="mut">For when a player found an item but could not scan it. Works for a player on any team, and each item code is still single-use.</p>
+    <select id="ap"><option value="">Choose a player…</option>${pl.map(x=>`<option value="${x.id}">${esc(x.name)} · ${esc(x.teams?.name)} · ${x.status}</option>`).join('')}</select>
+    <div class="row" style="margin-top:6px"><button onclick="startScan('award')">Scan item</button>${camLabel('award')}<input id="ac" placeholder="or type the item code"><button class="s" onclick="awardItem()">Register item</button></div>${camUI('award')}
+    <label><input type="checkbox" id="af"> Allow even if the player is a zombie</label></div>
+    <div class="card"><button class="s noprint" onclick="print()">Print / save as PDF</button><div class="qrs">${c.map(x=>`<div>${qrBox(BASE+'#/c/'+x.code,x.name+' · '+(x.points??g.item_points)+' pts'+(x.points==null?'':' (custom)')+(got[x.code]?' · COLLECTED by '+got[x.code]:'')+(x.disabled?' · DISABLED':''),130)}
     <div class="noprint"><button class="s" onclick="upd('collectibles','${x.code}',{disabled:${!x.disabled}},'code')">${x.disabled?'Enable':'Disable'}</button> <button class="s" onclick="del('collectibles','${x.code}','code')">Delete</button></div></div>`).join('')||'<span class="mut">None yet</span>'}</div></div>`;
   },
   async players(){
@@ -258,7 +266,18 @@ const newGame=()=>{const n=prompt('Game name?');if(n)run(async()=>{const r=await
 const saveScoring=()=>{const n=id=>Math.max(0,parseInt($(id).value)||0);run(()=>q(sb.from('games').update({survivor_per_player:n('#sv'),capture_points:n('#cpt'),item_points:n('#ipt'),top_bonus:n('#tb')}).eq('id',G)))};
 const setPts=c=>{const n=parseInt(prompt('Points for capturing a human?',c));if(n>=0)run(()=>q(sb.from('games').update({capture_points:n}).eq('id',G)))};
 const addTeam=()=>{const n=$('#tn').value.trim();if(n)run(()=>q(sb.from('teams').insert({game_id:G,name:n,color:$('#tc').value})))};
-const addItem=()=>{const n=$('#cn').value.trim(),v=$('#cp').value.trim();if(n)run(()=>q(sb.from('collectibles').insert({game_id:G,name:n,points:v===''?null:Math.max(0,parseInt(v)||0)})))};
+const awardItem=async()=>{const pl=$('#ap').value,c=code_of($('#ac').value);if(!pl||!c)return alert('Choose a player and scan or enter an item code.');try{alert(await rpc('admin_award_item',{p_code:c,p_player:pl,p_force:$('#af').checked}));route()}catch(e){alert(e.message)}};
+const addItem=()=>{
+  const n=$('#cn').value.trim(),v=$('#cp').value.trim(),k=Math.min(100,Math.max(1,parseInt($('#cq').value)||1));
+  if(!n)return;
+  run(async()=>{
+    const ex=await q(sb.from('collectibles').select('name').eq('game_id',G));
+    const re=new RegExp('^'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+' (\\d+)$','i');   // existing "Car 1", "Car 2"...
+    const nums=ex.map(x=>(re.exec(x.name)||[])[1]).filter(Boolean).map(Number);
+    const start=nums.length?Math.max(...nums)+1:1,numbered=k>1||nums.length>0;
+    await q(sb.from('collectibles').insert(Array.from({length:k},(_,i)=>({game_id:G,name:numbered?n+' '+(start+i):n,points:v===''?null:Math.max(0,parseInt(v)||0)}))));
+  });
+};
 const upd=(t,id,patch,k='id')=>run(()=>q(sb.from(t).update(patch).eq(k,id)));
 const del=(t,id,k='id')=>{if(confirm('Delete this permanently?'))run(()=>q(sb.from(t).delete().eq(k,id)))};
 </script></body></html>
