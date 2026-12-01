@@ -190,7 +190,7 @@ const tabs={
     <div class="row"><button class="s" onclick="exportCards('pdf')">Download PDF</button><button class="s" onclick="exportCards('xlsx')">Download Excel</button></div></div>`;
   },
   async items(){
-    const[c,g,cl,pl]=await Promise.all([q(sb.from('collectibles').select('*').eq('game_id',G).order('name')),q(sb.from('games').select('item_points').eq('id',G).single()),q(sb.from('claims').select('collectible_code,players(name)').eq('game_id',G).not('collectible_code','is',null)),q(sb.from('players').select('id,name,status,teams(name)').eq('game_id',G).not('user_id','is',null).eq('disabled',false).order('name'))]);
+    const[c,g,cl,pl]=await Promise.all([q(sb.from('collectibles').select('*').eq('game_id',G).order('name')),q(sb.from('games').select('item_points').eq('id',G).single()),q(sb.from('claims').select('collectible_code,players!player_id(name)').eq('game_id',G).not('collectible_code','is',null)),q(sb.from('players').select('id,name,status,teams(name)').eq('game_id',G).not('user_id','is',null).eq('disabled',false).order('name'))]);
     c.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
     const got=Object.fromEntries(cl.map(x=>[x.collectible_code,x.players?.name||'a player']));
     $('#tab').innerHTML=`<div class="card noprint"><h3>New collectible</h3><div class="row"><input id="cn" placeholder="Item name"><input id="cq" type="number" min="1" max="100" value="1" style="width:80px" aria-label="How many codes"><input id="cp" type="number" min="0" placeholder="Default (${g.item_points})" style="width:140px"><button onclick="addItem()">Create</button></div>
