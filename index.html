@@ -64,7 +64,10 @@ const rpc=async(n,a={})=>{const{data,error}=await sb.rpc(n,a);if(error)throw new
 const q=async p=>{const{data,error}=await p;if(error)throw new Error(error.message);return data};
 const drawQR=()=>document.querySelectorAll('[data-qr]').forEach(e=>{e.innerHTML='';new QRCode(e,{text:e.dataset.qr,width:+e.dataset.s||140,height:+e.dataset.s||140})});
 const qrBox=(url,label,s)=>`<div style="text-align:center"><div class="qr" data-qr="${esc(url)}" data-s="${s||140}"></div><div>${esc(label)}</div></div>`;
-const board=r=>`<table><tr><th>Team<th>Humans alive<th>Zombies<th>Points</tr>${r.map(t=>`<tr><td><span style="color:${esc(t.color)}">●</span> ${esc(t.team)}<td>${t.humans}<td>${t.zombies}<td>${+(+t.points).toFixed(1)}</tr>`).join('')||'<tr><td colspan=4 class=mut>No teams yet</tr>'}</table>`;
+const f1=n=>+(+n).toFixed(1);
+const board=r=>`<table><tr><th>Team<th>Humans alive<th>Zombies<th>Top 10 bonus<th>Points</tr>${r.map(t=>`<tr><td><span style="color:${esc(t.color)}">●</span> ${esc(t.team)}<td>${t.humans}<td>${t.zombies}<td>${f1(t.bonus)}<td><b>${f1(t.points)}</b></tr>`).join('')||'<tr><td colspan=5 class=mut>No teams yet</tr>'}</table>`;
+const lead=r=>{const rows=r.filter(x=>x.rnk<=10||x.is_me);
+  return `<table><tr><th>#<th>Player<th>Team<th>Points<th>Team bonus</tr>${rows.map(x=>`<tr${x.is_me?' style="background:#fff6dc"':''}><td>${x.rnk}<td>${esc(x.name)} <span class="b ${x.status}">${x.status}</span><td><span style="color:${esc(x.color)}">●</span> ${esc(x.team)}<td>${f1(x.points)}<td>${x.bonus>0?'+'+f1(x.bonus):'–'}</tr>`).join('')||'<tr><td colspan=5 class=mut>No points earned yet</tr>'}</table>`};
 const getSession=async()=>(await sb.auth.getSession()).data.session;
 let timer,scanner;
 function stopScan(){if(scanner){scanner.stop().catch(()=>{});scanner=null}}
@@ -148,9 +151,10 @@ async function player(){
   ${!z&&!s.code_disabled?`<div class="card"><h3>Your QR code</h3><p class="mut">This is what a zombie scans to capture you.</p>${qrBox(BASE+'#/c/'+s.code,s.name,200)}</div>`:''}`;
   app.innerHTML=`<section class="hero ${s.status}"><div class="state">${z?'Zombie':'Human'}</div><div class="meta"><b>${esc(s.name)}</b> · Team ${esc(s.team)} · ${+(s.points+s.survivor).toFixed(1)} points<br>${esc(s.game)} · captures and items ${s.points}, survivor share ${s.survivor}</div></section>${play}
   <div class="card"><h3>Scoreboard</h3><div id="board"></div></div>
+  <div class="card"><h3>Player leaderboard</h3><p class="mut">Humans and zombies together. The top 10 players earn bonus points for their team. Zombies keep their capture and item points but lose the survivor share.</p><div id="lead"></div></div>
   <div class="card"><h3>Your history</h3>${s.history.map(h=>`<div>${h.kind==='capture'?'Captured':'Collected'} ${esc(h.what)} <span class="mut">+${h.points}</span></div>`).join('')||'<span class="mut">Nothing yet</span>'}</div>`;
   drawQR();
-  const ref=async()=>{try{$('#board').innerHTML=board(await rpc('scoreboard',{p_game:s.game_id}))}catch(e){}};
+  const ref=async()=>{try{$('#board').innerHTML=board(await rpc('scoreboard',{p_game:s.game_id}));$('#lead').innerHTML=lead(await rpc('player_scores',{p_game:s.game_id}))}catch(e){}};
   ref();timer=setInterval(ref,20000);
 }
 
@@ -206,9 +210,13 @@ const tabs={
     <p class="mut">The survivor pool is this number × every registered player, shared equally between the humans still alive. With 10 players and the default of 10, the pool is 100. If 5 are still human, each gets 100 ÷ 5 = 20. It updates live as humans are captured.</p>
     <label>Points for capturing a human<br><input id="cpt" type="number" min="0" value="${g.capture_points}"></label><br>
     <label>Default points per item<br><input id="ipt" type="number" min="0" value="${g.item_points}"></label><br>
+    <label>Top player bonus (1st place)<br><input id="tb" type="number" min="0" value="${g.top_bonus}"></label>
+    <p class="mut">The top 10 players earn bonus points for their team: this amount for 1st, down to a tenth of it for 10th (50 gives 50, 45, 40 ... 5). Tied players share a rank and its bonus.</p>
     <button onclick="saveScoring()">Save scoring</button></div>`;
   },
-  async board(){$('#tab').innerHTML=`<div class="card"><h3>Scoreboard</h3>${board(await rpc('scoreboard',{p_game:G}))}<button class="s" onclick="route()">Refresh</button></div>`}
+  async board(){
+    const[b,l]=await Promise.all([rpc('scoreboard',{p_game:G}),rpc('player_scores',{p_game:G})]);
+    $('#tab').innerHTML=`<div class="card"><h3>Scoreboard</h3>${board(b)}</div><div class="card"><h3>Player leaderboard</h3>${lead(l)}<button class="s" onclick="route()">Refresh</button></div>`}
 };
 
 // ---------- Bulk cards: PDF and Excel ----------
@@ -247,7 +255,7 @@ async function exportCards(kind){
 // ---------- Admin actions ----------
 const run=async f=>{try{await f();await route()}catch(e){alert(e.message)}};
 const newGame=()=>{const n=prompt('Game name?');if(n)run(async()=>{const r=await q(sb.from('games').insert({name:n}).select());G=r[0].id})};
-const saveScoring=()=>{const n=id=>Math.max(0,parseInt($(id).value)||0);run(()=>q(sb.from('games').update({survivor_per_player:n('#sv'),capture_points:n('#cpt'),item_points:n('#ipt')}).eq('id',G)))};
+const saveScoring=()=>{const n=id=>Math.max(0,parseInt($(id).value)||0);run(()=>q(sb.from('games').update({survivor_per_player:n('#sv'),capture_points:n('#cpt'),item_points:n('#ipt'),top_bonus:n('#tb')}).eq('id',G)))};
 const setPts=c=>{const n=parseInt(prompt('Points for capturing a human?',c));if(n>=0)run(()=>q(sb.from('games').update({capture_points:n}).eq('id',G)))};
 const addTeam=()=>{const n=$('#tn').value.trim();if(n)run(()=>q(sb.from('teams').insert({game_id:G,name:n,color:$('#tc').value})))};
 const addItem=()=>{const n=$('#cn').value.trim(),v=$('#cp').value.trim();if(n)run(()=>q(sb.from('collectibles').insert({game_id:G,name:n,points:v===''?null:Math.max(0,parseInt(v)||0)})))};
