@@ -102,7 +102,7 @@ async function route(){
     sessionStorage.removeItem('pendingAdmin');
     try{alert(await rpc('redeem_admin_invite',{p_code:pa}));history.replaceState(null,'',BASE+'#/admin');return route()}catch(e){alert(e.message)}
   }
-  $('#hnav').innerHTML=ses?(ROLE?'<a href="#/">Play</a><a href="#/admin">Admin</a>':'')+'<button onclick="logout()">Log Out</button>':'';
+  $('#hnav').innerHTML=ses?'<a href="#/">Play</a><a href="#/admin">Admin</a>'+'<button onclick="logout()">Log Out</button>':'';
   try{return a==='admin'?await admin():await home()}
   catch(e){app.innerHTML=`<div class="card">${esc(e.message)}</div>`}
 }
@@ -138,7 +138,7 @@ const recentScan={};
 function gotCode(mode,t){
   const c=code_of(t);if(recentScan[c]>Date.now()-5000)return;recentScan[c]=Date.now();   // camera can fire twice for one QR
   stopScan();$('#reader').hidden=true;$('#camtools').hidden=true;
-  if(mode==='claim'){$('#cc').value=code_of(t);if($('#nm').value.trim())claim()}else if(mode==='award'){$('#ac').value=c;if($('#ap').value)awardItem()}else doScan(t).then(player);
+  if(mode==='claim'){$('#cc').value=code_of(t);if($('#nm').value.trim())claim()}else if(mode==='award'){$('#ac').value=c;if($('#ap').value)awardItem()}else if(mode==='admin'){$('#ja').value=c;redeemAdmin()}else doScan(t).then(player);
 }
 async function startScan(mode){
   stopScan();$('#camerr').textContent='';$('#reader').hidden=false;
@@ -238,7 +238,9 @@ async function player(){
 let G=null,TAB='game';
 async function admin(){
   if(!await getSession())return authView();
-  if(!ROLE){app.innerHTML=`<div class="card"><h2>Admin Access</h2><p class="mut">This account is not an admin. If you were given an admin QR code, scan it with your phone camera while logged in, or enter the code here.</p><div class="row"><input id="ja" placeholder="Admin code"><button onclick="redeemAdmin()">Use Code</button></div></div>`;return}
+  if(!ROLE){app.innerHTML=`<div class="card"><h2>Become an Admin</h2><p class="mut">Scan the admin QR code you were given while you are logged in. Each code works once.</p>
+  <div class="row"><button onclick="startScan('admin')">Scan Admin QR</button>${camLabel('admin')}</div>${camUI('admin')}
+  <div class="row"><input id="ja" placeholder="or type the admin code"><button class="s" onclick="redeemAdmin()">Use Code</button></div></div>`;return}
   const games=await q(sb.from('games').select('*').order('created_at'));
   if(!games.find(g=>g.id===G))G=games[0]?.id||null;
   const cur=games.find(g=>g.id===G);
@@ -275,10 +277,11 @@ const tabs={
   },
   async admins(){
     const[inv,ga]=await Promise.all([q(sb.from('admin_invites').select('*').eq('game_id',G).order('created_at',{ascending:false})),q(sb.from('game_admins').select('*').eq('game_id',G).order('created_at'))]);
-    $('#tab').innerHTML=`<div class="card"><h3>Game Admins</h3><p class="mut">A game admin can run this game only: teams, cards, items, players, scoring, phases and announcements. They cannot create games, see other games or add other admins. Only you can add or remove admins.</p>
+    $('#tab').innerHTML=`<div class="card noprint"><h3>Game Admins</h3><p class="mut">A game admin can run this game only: teams, cards, items, players, scoring, phases and announcements. They cannot create games, see other games or add other admins. Only you can add or remove admins.</p>
     <table><tr><th>Email<th></tr>${ga.map(x=>`<tr><td>${esc(x.email)}<td><button class="s" onclick="removeGameAdmin('${x.user_id}')">Remove Admin</button></tr>`).join('')||'<tr><td colspan=2 class="mut">No game admins yet</tr>'}</table></div>
     <div class="card"><h3>Admin QR Codes</h3><p class="mut">Each code works once and expires after 3 days. The person logs in, scans it, and gets admin access to this game. Send it to them privately.</p>
-    <div class="row"><input id="an" placeholder="Who is this for? (optional)" maxlength="60"><button onclick="addAdminInvite()">Create Admin QR</button></div>
+    <div class="row noprint"><input id="an" placeholder="Who is this for? (optional)" maxlength="60"><button onclick="addAdminInvite()">Create Admin QR</button></div>
+    <div class="row noprint" style="margin-top:12px"><button class="s" onclick="exportAdminQRs()">Download PDF</button><button class="s" onclick="print()">Print This Page</button></div>
     <div class="qrs" style="margin-top:12px">${inv.map(x=>`<div>${x.used_by?`<div class="ql">${esc(x.note||'Admin code')}<br>Used ${new Date(x.used_at).toLocaleDateString()}</div>`:qrBox(BASE+'#/ja/'+x.code,(x.note||'Admin code')+' · Expires '+new Date(x.expires_at).toLocaleDateString(),150)}<button class="s noprint" onclick="delAdminInvite('${x.code}')">Delete</button></div>`).join('')}</div></div>`;
   },
   async teams(){
@@ -372,6 +375,13 @@ function sheetPDF(cells,file){
     doc.setFont('helvetica','normal');doc.text(fitText(doc,c.sub,cw-4,8,4),x+cw/2,y+qs+12.5,{align:'center'});
   });
   doc.save(file);
+}
+async function exportAdminQRs(){
+  try{
+    const inv=(await q(sb.from('admin_invites').select('*').eq('game_id',G).is('used_by',null).order('created_at'))).filter(x=>new Date(x.expires_at)>new Date());
+    if(!inv.length)return alert('No unused admin codes to export.');
+    sheetPDF(inv.map(x=>({url:BASE+'#/ja/'+x.code,title:x.note||'Admin Code',sub:'Admin - expires '+new Date(x.expires_at).toLocaleDateString()})),'admin-codes.pdf');
+  }catch(e){alert(e.message)}
 }
 async function exportItems(){
   try{
