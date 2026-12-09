@@ -174,9 +174,10 @@ const lineFor=(i,n)=>i.phase_end?KIND[i.phase]+' ends in '+mmss(new Date(i.phase
 function startPhase(i,sel){
   const off=new Date(i.server_now)-Date.now();
   const nxt=i.next?'Next: '+KIND[i.next]+'. ':'';
+  const lock=i.items_locked&&i.phase!=='escape'?'Items can no longer be collected. ':'';
   const open=RUNNING.includes(i.phase)&&!i.phase_end?'Your host will switch the phase. ':'';
   const draw=()=>{const n=Date.now()+off,l=lineFor(i,n);
-    $(sel).innerHTML=`<b>${KIND[i.phase]}</b><br><span class="mut">${l?l+'. ':''}${open}${nxt}${HINT[i.phase]}</span>`;
+    $(sel).innerHTML=`<b>${KIND[i.phase]}</b><br><span class="mut">${l?l+'. ':''}${open}${lock}${nxt}${HINT[i.phase]}</span>`;
     if(i.phase_end&&new Date(i.phase_end)-n<=0){clearInterval(ptimer);setTimeout(route,800)}};
   draw();ptimer=setInterval(draw,1000);
 }
@@ -210,7 +211,7 @@ async function player(){
     s=await rpc('my_status');
   }
   const i=s.info,over=i.phase==='ended',live=RUNNING.includes(i.phase),z=s.status==='zombie';
-  const scan=!z&&i.phase==='escape'?`<div class="card"><b>Items can no longer be collected.</b><p class="mut">Find the nearest exit and get there as fast as you can.</p></div>`:
+  const scan=!z&&(i.phase==='escape'||i.items_locked)?`<div class="card"><b>Items can no longer be collected.</b><p class="mut">${i.phase==='escape'?'Find the nearest exit and get there as fast as you can.':'Your host has locked item collection.'}</p></div>`:
   `<div class="card"><button class="big" onclick="startScan('play')">${z?'Scan a Human to Capture':'Scan a Found Item'}</button>
   <div class="row" style="margin-top:8px">${camLabel('play')}<input id="mc" placeholder="or type a code" style="flex:1;min-width:140px"><button class="s" onclick="doScan($('#mc').value).then(player)">Submit</button></div>${camUI('play')}
   <p class="mut">${z?'Zombies capture humans on other teams by scanning their QR code. Zombies cannot collect items.':'Scan items you find to earn points. If a zombie scans your QR code, you become a zombie.'}</p></div>`;
@@ -229,7 +230,7 @@ async function player(){
   <div class="card"><h3>Your History</h3>${s.history.map(h=>`<div>${h.kind==='capture'?'Captured':'Collected'} ${esc(h.what)} <span class="mut">+${h.points}</span></div>`).join('')||'<span class="mut">Nothing yet</span>'}</div>`;
   drawQR();startPhase(i,'#phase');
   checkAnn(s.game_id);atimer=setInterval(()=>checkAnn(s.game_id),8000);
-  const ref=async()=>{try{const gi=await rpc('game_info',{p_game:s.game_id});if(gi.phase!==i.phase||gi.phase_end!==i.phase_end)return player();
+  const ref=async()=>{try{const gi=await rpc('game_info',{p_game:s.game_id});if(gi.phase!==i.phase||gi.phase_end!==i.phase_end||gi.items_locked!==i.items_locked)return player();
     $('#board').innerHTML=board(await rpc('scoreboard',{p_game:s.game_id}));$('#lead').innerHTML=lead(await rpc('player_scores',{p_game:s.game_id}));$('#finds').innerHTML=finds(await rpc('big_finds',{p_game:s.game_id}))}catch(e){}};
   ref();timer=setInterval(ref,20000);
 }
@@ -261,6 +262,7 @@ const tabs={
     const stateOf=r=>r.starts_at&&new Date(r.starts_at)<=now()?(r.ends_at&&new Date(r.ends_at)<=now()?'Done':'Running'):'Queued';
     const badge=i.phase==='outbreak'?'zombie':i.phase==='escape'?'warn':i.phase==='free'?'human':'off';
     $('#tab').innerHTML=`<div class="card"><h3>Game Status</h3><div class="row"><span class="b ${badge}">${KIND[i.phase]}</span><span id="gl" class="mut">${lineFor(i,now())}</span></div>
+    ${i.phase!=='ended'?`<div class="row" style="margin-top:8px"><button class="s" onclick="toggleLock(${!i.items_locked})">${i.items_locked?'Unlock Item Collection':'Lock Item Collection'}</button><span class="mut">${i.items_locked?'Players cannot collect items right now.':'Players can collect items unless the phase blocks it.'}</span></div>`:''}
     ${i.next&&running?`<p class="mut">Next in the queue: ${KIND[i.next]}</p>`:''}
     ${i.phase==='setup'?`<p class="mut">Players can register their cards now. Scanning stays locked until you start the game. Build the phase queue below first.</p><button onclick="gameAct('start')" ${ph.length?'':'disabled'}>Start Game</button>`:''}
     ${running?`<div class="row"><button onclick="gameAct('skip')">Skip to Next Phase</button><button class="s" onclick="gameAct('end')">End Game</button></div>
@@ -311,12 +313,12 @@ const tabs={
     <div class="row" style="margin-top:6px"><button onclick="startScan('award')">Scan Item</button>${camLabel('award')}<input id="ac" placeholder="or type the item code"><button class="s" onclick="awardItem()">Register Item</button></div>${camUI('award')}
     <label><input type="checkbox" id="af"> Allow even if the player is a zombie</label></div>
     <div class="card"><div class="row noprint"><button class="s" onclick="exportItems()">Download PDF</button><button class="s" onclick="print()">Print This Page</button></div><div class="qrs">${c.map(x=>`<div>${qrBox(BASE+'#/c/'+x.code,x.name+' · '+(x.points??g.item_points)+' pts'+(x.points==null?'':' (custom)')+(got[x.code]?' · Collected by '+got[x.code]:'')+(x.disabled?' · Disabled':''),130)}
-    <div class="noprint"><button class="s" onclick="upd('collectibles','${x.code}',{disabled:${!x.disabled}},'code')">${x.disabled?'Enable':'Disable'}</button> <button class="s" onclick="del('collectibles','${x.code}','code')">Delete</button></div></div>`).join('')||'<span class="mut">None yet</span>'}</div></div>`;
+    <div class="noprint"><button class="s" onclick="upd('collectibles','${x.code}',{disabled:${!x.disabled}},'code')">${x.disabled?'Enable':'Disable'}</button> <button class="s" onclick="del('collectibles','${x.code}','code')">Delete</button>${got[x.code]?` <button class="s" onclick="returnItem('${x.code}')">Return Item</button>`:''}</div></div>`).join('')||'<span class="mut">None yet</span>'}</div></div>`;
   },
   async players(){
-    const[p,n]=await Promise.all([q(sb.from('players').select('*,teams(name)').eq('game_id',G).not('user_id','is',null).order('name')),
-      sb.from('players').select('id',{count:'exact',head:true}).eq('game_id',G).is('user_id',null)]);
-    $('#tab').innerHTML=`<div class="card" style="overflow-x:auto"><p class="mut">${n.count||0} printed cards not registered yet.</p><table><tr><th>Player<th>Team<th>Status<th>Actions</tr>${p.map(x=>`<tr><td>${esc(x.name)}<br><span class="mut">${esc(x.email)}</span>${x.disabled?' <span class="b off">disabled</span>':''}${x.code_disabled?' <span class="b off">QR off</span>':''}<td>${esc(x.teams?.name)}<td><span class="b ${x.status}">${x.status}</span>
+    const[p,n,ci]=await Promise.all([q(sb.from('players').select('*,teams(name)').eq('game_id',G).not('user_id','is',null).order('name')),
+      sb.from('players').select('id',{count:'exact',head:true}).eq('game_id',G).is('user_id',null),q(sb.from('claims').select('id,player_id,points,collectibles(name)').eq('game_id',G).not('collectible_code','is',null))]);
+    $('#tab').innerHTML=`<div class="card" style="overflow-x:auto"><p class="mut">${n.count||0} printed cards not registered yet.</p><table><tr><th>Player<th>Team<th>Status<th>Actions</tr>${p.map(x=>`<tr><td>${esc(x.name)}<br><span class="mut">${esc(x.email)}</span>${itemList(ci,x.id)}${x.disabled?' <span class="b off">disabled</span>':''}${x.code_disabled?' <span class="b off">QR off</span>':''}<td>${esc(x.teams?.name)}<td><span class="b ${x.status}">${x.status}</span>
     <td><button class="s" onclick="upd('players','${x.id}',{status:'${x.status==='human'?'zombie':'human'}'})">Make ${x.status==='human'?'Zombie':'Human'}</button>
     <button class="s" onclick="upd('players','${x.id}',{disabled:${!x.disabled}})">${x.disabled?'Enable':'Disable'}</button>
     <button class="s" onclick="upd('players','${x.id}',{code_disabled:${!x.code_disabled}})">${x.code_disabled?'QR On':'QR Off'}</button>
@@ -449,6 +451,10 @@ const removeGameAdmin=id=>{if(confirm('Remove this person as an admin of this ga
 let PL=[];
 const playerOpts=f=>'<option value="">Choose a Player…</option>'+PL.filter(x=>(x.name+' '+(x.teams?.name||'')).toLowerCase().includes(f.toLowerCase())).map(x=>`<option value="${x.id}">${esc(x.name)} · ${esc(x.teams?.name)} · ${x.status}</option>`).join('');
 const filterPlayers=()=>{const sel=$('#ap'),keep=sel.value;sel.innerHTML=playerOpts($('#apf').value);if([...sel.options].some(o=>o.value===keep))sel.value=keep};
+const itemList=(ci,id)=>{const l=ci.filter(c=>c.player_id===id);return l.length?`<details><summary>Items (${l.length})</summary>${l.map(c=>`<div>${esc(c.collectibles?.name||'Item')} <span class="mut">+${c.points}</span> <button class="s" onclick="removeClaim('${c.id}')">Remove</button></div>`).join('')}</details>`:''};
+const toggleLock=v=>run(()=>q(sb.from('games').update({items_locked:v}).eq('id',G)));
+const removeClaim=id=>{if(confirm('Remove this item from the player? Their points for it are removed and the item can be collected again.'))run(()=>q(sb.from('claims').delete().eq('id',id)))};
+const returnItem=code=>{if(confirm('Take this item back from the player who collected it? Their points for it are removed and the item can be collected again.'))run(()=>q(sb.from('claims').delete().eq('collectible_code',code)))};
 const awardItem=async()=>{const pl=$('#ap').value,c=code_of($('#ac').value);if(!pl||!c)return alert('Choose a player and scan or enter an item code.');try{alert(await rpc('admin_award_item',{p_code:c,p_player:pl,p_force:$('#af').checked}));route()}catch(e){alert(e.message)}};
 const addItem=()=>{
   const n=$('#cn').value.trim(),v=$('#cp').value.trim(),k=Math.min(100,Math.max(1,parseInt($('#cq').value)||1));
