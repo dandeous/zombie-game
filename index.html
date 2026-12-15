@@ -62,8 +62,6 @@ td button{padding:5px 10px;font-size:13px;margin:2px 0}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 </head><body><header class="top"><span class="logo">Outbreak</span><nav id="hnav"></nav></header><main id="app"></main>
 <script>
 // ====== PUT YOUR SUPABASE DETAILS HERE (Project Settings > API). Use the anon/public key ONLY. ======
@@ -86,27 +84,33 @@ const getSession=async()=>(await sb.auth.getSession()).data.session;
 let timer,scanner,ptimer,atimer,ROLE='';
 function stopScan(){if(scanner){scanner.stop().catch(()=>{});scanner=null}}
 
-async function adminAccess(){   // 'owner' = full access, 'game' = admin of specific games only
-  try{if(await rpc('is_admin'))return 'owner';const{count}=await sb.from('games').select('id',{count:'exact',head:true});return count>0?'game':''}catch(e){return ''}
+let roleCache={uid:'',val:'',t:0};
+async function adminAccess(uid){   // 'owner' = full access, 'game' = admin of specific games only
+  if(uid&&roleCache.uid===uid&&Date.now()-roleCache.t<300000)return roleCache.val;
+  let v='';
+  try{if(await rpc('is_admin'))v='owner';else{const{count}=await sb.from('games').select('id',{count:'exact',head:true});v=count>0?'game':''}}catch(e){return ''}
+  roleCache={uid,val:v,t:Date.now()};return v;
 }
-const redeemAdmin=async()=>{try{alert(await rpc('redeem_admin_invite',{p_code:code_of($('#ja').value)}));route()}catch(e){alert(e.message)}};
+const redeemAdmin=async()=>{try{alert(await rpc('redeem_admin_invite',{p_code:code_of($('#ja').value)}));roleCache.t=0;route()}catch(e){alert(e.message)}};
 async function route(){
-  clearInterval(timer);clearInterval(ptimer);clearInterval(atimer);stopScan();
+  clearInterval(timer);clearInterval(ptimer);clearInterval(atimer);window.__ref=null;stopScan();
   const [,a,b]=location.hash.split('/');
   if(a==='c'&&b){sessionStorage.setItem('pending',b);history.replaceState(null,'',BASE)}   // opened from a phone camera scan
   if(a==='ja'&&b){sessionStorage.setItem('pendingAdmin',b);history.replaceState(null,'',BASE)}   // opened from an admin QR code
   let ses=null;try{ses=await getSession()}catch(e){}
-  ROLE=ses?await adminAccess():'';
+  ROLE=ses?await adminAccess(ses.user.id):'';
   const pa=sessionStorage.getItem('pendingAdmin');
   if(ses&&pa){
     sessionStorage.removeItem('pendingAdmin');
-    try{alert(await rpc('redeem_admin_invite',{p_code:pa}));history.replaceState(null,'',BASE+'#/admin');return route()}catch(e){alert(e.message)}
+    try{alert(await rpc('redeem_admin_invite',{p_code:pa}));roleCache.t=0;history.replaceState(null,'',BASE+'#/admin');return route()}catch(e){alert(e.message)}
   }
   $('#hnav').innerHTML=ses?'<a href="#/">Play</a><a href="#/admin">Admin</a>'+'<button onclick="logout()">Log Out</button>':'';
   try{return a==='admin'?await admin():await home()}
   catch(e){app.innerHTML=`<div class="card">${esc(e.message)}</div>`}
 }
-addEventListener('hashchange',route);route();
+addEventListener('hashchange',route);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&window.__ref)window.__ref()});
+route();
 
 // ---------- Login / sign up (players and admins) ----------
 function authView(){
@@ -178,7 +182,7 @@ function startPhase(i,sel){
   const open=RUNNING.includes(i.phase)&&!i.phase_end?'Your host will switch the phase. ':'';
   const draw=()=>{const n=Date.now()+off,l=lineFor(i,n);
     $(sel).innerHTML=`<b>${KIND[i.phase]}</b><br><span class="mut">${l?l+'. ':''}${open}${lock}${nxt}${HINT[i.phase]}</span>`;
-    if(i.phase_end&&new Date(i.phase_end)-n<=0){clearInterval(ptimer);setTimeout(route,800)}};
+    if(i.phase_end&&new Date(i.phase_end)-n<=0){clearInterval(ptimer);setTimeout(route,800+Math.random()*5000)}};
   draw();ptimer=setInterval(draw,1000);
 }
 function showPopup(msgs){
@@ -188,9 +192,8 @@ function showPopup(msgs){
   document.body.appendChild(m);$('#gotit').onclick=()=>m.remove();$('#gotit').focus();
   try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}
 }
-async function checkAnn(g){
+function showAnn(g,rows){
   try{
-    const rows=await rpc('recent_announcements',{p_game:g});
     const el=$('#ann');if(el)el.innerHTML=rows.map(a=>`<div class="find"><span class="mut">${new Date(a.created_at).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><br>${esc(a.message)}</div>`).join('')||'<span class="mut">No announcements yet</span>';
     const key='ann_'+g;let seen=localStorage.getItem(key);
     if(!seen)seen=new Date(Date.now()-10*60000).toISOString();     // first visit: only pop up the last 10 minutes
@@ -229,10 +232,16 @@ async function player(){
   <div class="card"><h3>Big Finds</h3><p class="mut">Items worth more than the standard item value show up here when they are collected.</p><div id="finds"></div></div>
   <div class="card"><h3>Your History</h3>${s.history.map(h=>`<div>${h.kind==='capture'?'Captured':'Collected'} ${esc(h.what)} <span class="mut">+${h.points}</span></div>`).join('')||'<span class="mut">Nothing yet</span>'}</div>`;
   drawQR();startPhase(i,'#phase');
-  checkAnn(s.game_id);atimer=setInterval(()=>checkAnn(s.game_id),8000);
-  const ref=async()=>{try{const gi=await rpc('game_info',{p_game:s.game_id});if(gi.phase!==i.phase||gi.phase_end!==i.phase_end||gi.items_locked!==i.items_locked)return player();
-    $('#board').innerHTML=board(await rpc('scoreboard',{p_game:s.game_id}));$('#lead').innerHTML=lead(await rpc('player_scores',{p_game:s.game_id}));$('#finds').innerHTML=finds(await rpc('big_finds',{p_game:s.game_id}))}catch(e){}};
-  ref();timer=setInterval(ref,20000);
+  const ref=async()=>{try{
+    const st=await rpc('game_state',{p_game:s.game_id}),gi=st.info;
+    if(gi.phase!==i.phase||gi.phase_end!==i.phase_end||gi.items_locked!==i.items_locked)return player();
+    $('#board').innerHTML=board(st.board.sort((a,b)=>b.points-a.points||b.humans-a.humans));
+    $('#lead').innerHTML=lead(st.lead.sort((a,b)=>a.rnk-b.rnk||String(a.name).localeCompare(b.name)));
+    $('#finds').innerHTML=finds(st.finds.sort((a,b)=>new Date(b.found_at)-new Date(a.found_at)));
+    showAnn(s.game_id,st.ann.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)));
+  }catch(e){}};
+  window.__ref=ref;ref();
+  timer=setInterval(()=>{if(!document.hidden)ref()},15000+Math.random()*5000);   // each phone gets its own offset
 }
 
 // ---------- Admin (#/admin) ----------
@@ -354,6 +363,9 @@ const tabs={
 };
 
 // ---------- Bulk cards: PDF and Excel ----------
+const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>no(new Error('Could not load a library. Check your connection and try again.'));document.head.appendChild(e)});
+const needPDF=()=>window.jspdf?Promise.resolve():loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+const needXLSX=()=>window.ExcelJS?Promise.resolve():loadScript('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js');
 function png(url){const d=document.createElement('div');new QRCode(d,{text:url,width:240,height:240});return d.querySelector('canvas').toDataURL('image/png')}
 function save(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 async function genCards(){
@@ -365,7 +377,8 @@ async function genCards(){
 // QR sheet as an evenly spaced table: 4 columns x 5 rows per A4 page. Text shrinks (then truncates) to fit its cell.
 function fitText(doc,t,w,size,min){let z=size;doc.setFontSize(z);while(doc.getTextWidth(t)>w&&z>min){z-=.5;doc.setFontSize(z)}
   if(doc.getTextWidth(t)>w){while(t.length>1&&doc.getTextWidth(t+'...')>w)t=t.slice(0,-1);t+='...'}return t}
-function sheetPDF(cells,file){
+async function sheetPDF(cells,file){
+  await needPDF();
   const doc=new jspdf.jsPDF(),cols=4,rows=5,mx=10,my=10,cw=(210-2*mx)/cols,ch=(297-2*my)/rows,per=cols*rows,qs=Math.min(cw-8,ch-20);
   doc.setDrawColor(150);doc.setLineWidth(.2);
   cells.forEach((c,i)=>{
@@ -382,7 +395,7 @@ async function exportAdminQRs(){
   try{
     const inv=(await q(sb.from('admin_invites').select('*').eq('game_id',G).is('used_by',null).order('created_at'))).filter(x=>new Date(x.expires_at)>new Date());
     if(!inv.length)return alert('No unused admin codes to export.');
-    sheetPDF(inv.map(x=>({url:BASE+'#/ja/'+x.code,title:x.note||'Admin Code',sub:'Admin - expires '+new Date(x.expires_at).toLocaleDateString()})),'admin-codes.pdf');
+    await sheetPDF(inv.map(x=>({url:BASE+'#/ja/'+x.code,title:x.note||'Admin Code',sub:'Admin - expires '+new Date(x.expires_at).toLocaleDateString()})),'admin-codes.pdf');
   }catch(e){alert(e.message)}
 }
 async function exportItems(){
@@ -392,7 +405,7 @@ async function exportItems(){
     const used=new Set(cl.map(x=>x.collectible_code));
     const items=c.filter(x=>!used.has(x.code)).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
     if(!items.length)return alert('No uncollected items to export.');
-    sheetPDF(items.map(x=>({url:BASE+'#/c/'+x.code,title:x.name,sub:(x.points??g.item_points)+' points'})),'items.pdf');
+    await sheetPDF(items.map(x=>({url:BASE+'#/c/'+x.code,title:x.name,sub:(x.points??g.item_points)+' points'})),'items.pdf');
   }catch(e){alert(e.message)}
 }
 async function exportCards(kind){
@@ -404,9 +417,9 @@ async function exportCards(kind){
     if(!cards.length)return alert('No cards to export. Generate some first.');
     const url=c=>BASE+'#/c/'+c.code;
     if(kind==='pdf'){
-      sheetPDF(cards.map((c,i)=>({url:url(c),title:name,sub:'Card '+(i+1)+' - '+c.code})),'cards-'+name+'.pdf');
+      await sheetPDF(cards.map((c,i)=>({url:url(c),title:name,sub:'Card '+(i+1)+' - '+c.code})),'cards-'+name+'.pdf');
     }else{
-      const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Cards');
+      await needXLSX();const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Cards');
       ws.columns=[{header:'Card',width:8},{header:'Team',width:20},{header:'Code',width:16},{header:'QR',width:16}];
       cards.forEach((c,i)=>{ws.addRow([i+1,name,c.code]);ws.getRow(i+2).height=80;
         ws.addImage(wb.addImage({base64:png(url(c)),extension:'png'}),{tl:{col:3,row:i+1},ext:{width:100,height:100}})});
